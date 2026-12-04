@@ -1,0 +1,206 @@
+cd ~/kalyan-analysis && cat << 'EOF' > index.html
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Kalyan Data & Pattern Analyzer</title>
+<style>
+  :root { --bg: #0f172a; --card: #1e293b; --text: #f8fafc; --muted: #94a3b8; --accent: #38bdf8; --red: #ef4444; --border: #334155; }
+  * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+  body { margin: 0; background: var(--bg); color: var(--text); padding: 12px; }
+  h1, h2, h3 { margin: 0 0 8px 0; }
+  .header { text-align: center; padding: 12px; background: var(--card); border-radius: 10px; margin-bottom: 12px; border: 1px solid var(--border); }
+  .tabs { display: flex; gap: 6px; margin-bottom: 12px; overflow-x: auto; }
+  .tab { flex: 1; padding: 10px; background: var(--card); border: 1px solid var(--border); color: var(--text); border-radius: 8px; cursor: pointer; font-weight: 600; text-align: center; }
+  .tab.active { background: var(--accent); color: #0f172a; border-color: var(--accent); }
+  .section { display: none; }
+  .section.active { display: block; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 12px; margin-bottom: 12px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; }
+  .stat-box { background: var(--bg); padding: 10px; border-radius: 8px; text-align: center; border: 1px solid var(--border); }
+  .stat-val { font-size: 1.4rem; font-weight: bold; color: var(--accent); }
+  .stat-lbl { font-size: 0.78rem; color: var(--muted); }
+  input, select, button.action { width: 100%; padding: 10px; margin-top: 6px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg); color: var(--text); font-size: 1rem; }
+  button.action { background: var(--accent); color: #0f172a; font-weight: bold; cursor: pointer; margin-top: 10px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  .chip { padding: 6px 10px; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; font-weight: bold; }
+  .chip.red { color: var(--red); border-color: var(--red); }
+  table { width: 100%; border-collapse: collapse; font-size: 0.78rem; }
+  th, td { border: 1px solid var(--border); padding: 4px 2px; text-align: center; }
+  th { background: #020617; color: var(--accent); }
+  .jodi-cell { font-size: 1.05rem; font-weight: 800; }
+  .is-red { color: var(--red); }
+  .patti-col { font-size: 0.65rem; color: var(--muted); line-height: 1.05; }
+  .day-grid { display: flex; justify-content: space-around; align-items: center; }
+</style>
+</head>
+<body>
+<div class="header">
+  <h2>Kalyan Chart & Logic Analyzer</h2>
+  <div id="lastUpdated" style="font-size:0.8rem;color:var(--muted)">Loading data...</div>
+</div>
+<div class="tabs">
+  <div class="tab active" onclick="showTab('stats')">Live Stats & Gaps</div>
+  <div class="tab" onclick="showTab('tools')">Logic Calculators</div>
+  <div class="tab" onclick="showTab('chart')">Historical Chart</div>
+</div>
+<div id="stats" class="section active">
+  <div class="card"><h3>Red Jodi & Cycle Tracker</h3><div class="grid" id="redStats"></div></div>
+  <div class="card"><h3>Ank Gap Tracker (Days Missing)</h3><div class="grid" id="ankGaps"></div></div>
+  <div class="card"><h3>Latest Result Breakdown</h3><div id="latestBreakdown"></div></div>
+</div>
+<div id="tools" class="section">
+  <div class="card">
+    <h3>1. 8-Jodi Family & +/-1 Generator</h3>
+    <input type="text" id="jodiInput" maxlength="2" placeholder="Enter 2-digit Jodi (e.g. 12)">
+    <button class="action" onclick="calcFamily()">Generate Family & Neighbors</button>
+    <div id="familyOut"></div>
+  </div>
+  <div class="card">
+    <h3>2. Difference & Total Jodi Finder</h3>
+    <select id="dtType"><option value="diff">By Difference (Close - Open)</option><option value="tot">By Total (Open + Close)</option></select>
+    <input type="number" id="dtVal" min="0" max="9" placeholder="Enter digit (0-9)">
+    <button class="action" onclick="calcDiffTotal()">Find Matching Jodis</button>
+    <div class="chips" id="dtOut"></div>
+  </div>
+  <div class="card">
+    <h3>3. SP / DP Motor Generator</h3>
+    <input type="text" id="motorInput" maxlength="7" placeholder="Enter 4 to 7 unique digits (e.g. 12340)">
+    <button class="action" onclick="calcMotor()">Generate SP & DP Pannas</button>
+    <div id="motorOut"></div>
+  </div>
+</div>
+<div id="chart" class="section">
+  <div class="card" style="overflow-x:auto;">
+    <input type="text" id="searchWeek" placeholder="Filter by week or jodi..." onkeyup="renderTable()" style="margin-bottom:8px;">
+    <table><thead><tr><th>Week</th><th>MON</th><th>TUE</th><th>WED</th><th>THU</th><th>FRI</th><th>SAT</th></tr></thead><tbody id="chartBody"></tbody></table>
+  </div>
+</div>
+EOF
+
+
+
+cat << 'EOF' >> index.html
+<script>
+const CUT = {'0':'5','5':'0','1':'6','6':'1','2':'7','7':'2','3':'8','8':'3','4':'9','9':'4'};
+const FULL_RED = new Set(['00','11','22','33','44','55','66','77','88','99']);
+const HALF_RED = new Set(['05','50','16','61','27','72','38','83','49','94']);
+let chartData = [];
+
+function isRed(j) { return FULL_RED.has(j) || HALF_RED.has(j); }
+function getDiff(j) { let o = +j[0], c = +j[1]; return (c >= o ? c - o : (c + 10) - o); }
+function getTot(j) { return (+j[0] + +j[1]) % 10; }
+function matkaSort(a, b) { return (a === '0' ? 10 : +a) - (b === '0' ? 10 : +b); }
+
+function showTab(id) {
+  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+  document.querySelectorAll('.section').forEach(s => s.classList.remove('active'));
+  event.target.classList.add('active');
+  document.getElementById(id).classList.add('active');
+}
+
+async function init() {
+  try {
+    const res = await fetch('data.json?t=' + Date.now());
+    const data = await res.json();
+    document.getElementById('lastUpdated').innerText = `Updated: ${data.updated_at} | Weeks: ${data.total_weeks}`;
+    chartData = data.weeks || [];
+    analyze();
+    renderTable();
+  } catch (e) {
+    document.getElementById('lastUpdated').innerText = 'Waiting for first GitHub Action data sync...';
+  }
+}
+
+function analyze() {
+  let flatDays = [];
+  chartData.forEach(w => w.days.forEach(d => { if (!d.holiday && d.jodi && d.jodi.length === 2) flatDays.push({...d, week: w.week}); }));
+  if (!flatDays.length) return;
+  let daysSinceRed = 0, daysSinceFull = 0, foundRed = false, foundFull = false;
+  for (let i = flatDays.length - 1; i >= 0; i--) {
+    let j = flatDays[i].jodi;
+    if (!foundRed) { if (isRed(j)) foundRed = true; else daysSinceRed++; }
+    if (!foundFull) { if (FULL_RED.has(j)) foundFull = true; else daysSinceFull++; }
+    if (foundRed && foundFull) break;
+  }
+  let recent = flatDays.slice(-12);
+  let oddOpen = recent.filter(d => (+d.jodi[0]) % 2 === 1).length;
+  let oddClose = recent.filter(d => (+d.jodi[1]) % 2 === 1).length;
+  document.getElementById('redStats').innerHTML = `
+    <div class="stat-box"><div class="stat-val" style="color:var(--red)">${daysSinceRed}</div><div class="stat-lbl">Days Since Any Red</div></div>
+    <div class="stat-box"><div class="stat-val">${daysSinceFull}</div><div class="stat-lbl">Days Since Full Red</div></div>
+    <div class="stat-box"><div class="stat-val">${oddOpen}/${recent.length}</div><div class="stat-lbl">Odd Open (Last 12)</div></div>
+    <div class="stat-box"><div class="stat-val">${oddClose}/${recent.length}</div><div class="stat-lbl">Odd Close (Last 12)</div></div>`;
+  let gapsHtml = '';
+  for (let d = 0; d <= 9; d++) {
+    let ds = String(d), gap = 0;
+    for (let i = flatDays.length - 1; i >= 0; i--) { if (flatDays[i].jodi.includes(ds)) break; gap++; }
+    gapsHtml += `<div class="stat-box"><div class="stat-val">${gap}d</div><div class="stat-lbl">Ank ${d} Missing</div></div>`;
+  }
+  document.getElementById('ankGaps').innerHTML = gapsHtml;
+  let last = flatDays[flatDays.length - 1], c = +last.jodi[1];
+  document.getElementById('latestBreakdown').innerHTML = `
+    <p><b>Latest (${last.day} - ${last.week}):</b> ${last.open} - <span class="${isRed(last.jodi)?'is-red':''}">${last.jodi}</span> - ${last.close}</p>
+    <p><b>Total:</b> ${getTot(last.jodi)} | <b>Difference:</b> ${getDiff(last.jodi)} | <b>Cut Jodi:</b> ${CUT[last.jodi[0]]}${CUT[last.jodi[1]]}</p>
+    <p><b>+/- 1 Close Ank (${c}):</b> ${(c+1)%10} and ${(c+9)%10}</p>`;
+}
+
+function renderTable() {
+  const q = document.getElementById('searchWeek').value.trim();
+  let html = '';
+  [...chartData].reverse().forEach(w => {
+    if (q && !w.week.includes(q) && !w.days.some(d => d.jodi && d.jodi.includes(q))) return;
+    html += `<tr><td style="font-size:0.68rem">${w.week}</td>`;
+    w.days.forEach(d => {
+      if (d.holiday) { html += `<td style="color:var(--red)">*</td>`; }
+      else {
+        const op = (d.open || '').split('').join('<br>'), cp = (d.close || '').split('').join('<br>');
+        html += `<td><div class="day-grid"><div class="patti-col">${op}</div><div class="jodi-cell ${isRed(d.jodi)?'is-red':''}">${d.jodi}</div><div class="patti-col">${cp}</div></div></td>`;
+      }
+    });
+    html += `</tr>`;
+  });
+  document.getElementById('chartBody').innerHTML = html;
+}
+
+function calcFamily() {
+  const j = document.getElementById('jodiInput').value.trim();
+  if (!/^\d{2}$/.test(j)) return;
+  const a = j[0], b = j[1], ca = CUT[a], cb = CUT[b];
+  const fam = [...new Set([a+b, b+a, a+cb, cb+a, ca+b, b+ca, ca+cb, cb+ca])];
+  const p1 = (+b + 1) % 10, m1 = (+b + 9) % 10;
+  document.getElementById('familyOut').innerHTML = `<div style="margin-top:8px;font-size:0.85rem;color:var(--muted)">8-Jodi Family:</div><div class="chips">${fam.map(x => `<div class="chip ${isRed(x)?'red':''}">${x}</div>`).join('')}</div><div style="margin-top:8px;font-size:0.85rem;color:var(--muted)">Close Ank +/- 1 Neighbors: <b>${m1}</b> & <b>${p1}</b></div>`;
+}
+
+function calcDiffTotal() {
+  const type = document.getElementById('dtType').value, val = parseInt(document.getElementById('dtVal').value);
+  if (isNaN(val) || val < 0 || val > 9) return;
+  let res = [];
+  for (let i = 0; i < 100; i++) {
+    let j = String(i).padStart(2, '0');
+    if ((type === 'diff' && getDiff(j) === val) || (type === 'tot' && getTot(j) === val)) res.push(j);
+  }
+  document.getElementById('dtOut').innerHTML = res.map(x => `<div class="chip ${isRed(x)?'red':''}">${x}</div>`).join('');
+}
+
+function calcMotor() {
+  const raw = [...new Set(document.getElementById('motorInput').value.replace(/\D/g, '').split(''))].sort(matkaSort);
+  if (raw.length < 4) return;
+  let sp = [], dp = [];
+  for (let i = 0; i < raw.length; i++)
+    for (let j = i + 1; j < raw.length; j++)
+      for (let k = j + 1; k < raw.length; k++) sp.push(raw[i] + raw[j] + raw[k]);
+  for (let i = 0; i < raw.length; i++)
+    for (let j = 0; j < raw.length; j++) {
+      if (i === j) continue;
+      dp.push([raw[i], raw[i], raw[j]].sort(matkaSort).join(''));
+    }
+  dp = [...new Set(dp)];
+  document.getElementById('motorOut').innerHTML = `<div style="margin-top:8px;font-size:0.85rem;color:var(--muted)">Single Pannas (${sp.length}):</div><div class="chips">${sp.map(x => `<div class="chip">${x}</div>`).join('')}</div><div style="margin-top:8px;font-size:0.85rem;color:var(--muted)">Double Pannas (${dp.length}):</div><div class="chips">${dp.map(x => `<div class="chip">${x}</div>`).join('')}</div>`;
+}
+init();
+</script>
+</body>
+</html>
+EOF
